@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Quiz Platform</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: #f5f5f5; }
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .header { background: #2c3e50; color: white; padding: 20px; text-align: center; margin-bottom: 30px; }
+        .card { background: white; padding: 30px; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); margin-bottom: 20px; }
+        .btn { background: #3498db; color: white; border: none; padding: 12px 24px; border-radius: 4px; cursor: pointer; font-size: 16px; }
+        .btn:hover { background: #2980b9; }
+        .btn-success { background: #27ae60; }
+        .btn-success:hover { background: #229954; }
+        .btn-danger { background: #e74c3c; }
+        .btn-danger:hover { background: #c0392b; }
+        input, select, textarea { width: 100%; padding: 10px; margin: 10px 0; border: 1px solid #ddd; border-radius: 4px; font-size: 14px; }
+        .hidden { display: none; }
+        .user-info { background: #ecf0f1; padding: 15px; border-radius: 4px; margin-bottom: 20px; }
+        .quiz-item { border: 1px solid #ddd; padding: 15px; margin: 10px 0; border-radius: 4px; }
+        .quiz-item:hover { background: #f8f9fa; }
+        .error { color: #e74c3c; margin: 10px 0; }
+        .success { color: #27ae60; margin: 10px 0; }
+        .question { background: #f8f9fa; padding: 15px; margin: 10px 0; border-radius: 4px; }
+        .timer { font-size: 24px; color: #e74c3c; font-weight: bold; text-align: center; margin: 20px 0; }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>🎓 Quiz Platform</h1>
+        <p>Test your knowledge with interactive quizzes</p>
+    </div>
+
+    <div class="container">
+        <!-- Login Section -->
+        <div id="loginSection" class="card">
+            <h2>Login</h2>
+            <input type="email" id="loginEmail" placeholder="Email" value="student@quiz.com">
+            <input type="password" id="loginPassword" placeholder="Password" value="student123">
+            <button class="btn" onclick="login()">Login</button>
+            <div id="loginError" class="error"></div>
+            <hr style="margin: 20px 0;">
+            <p><strong>Default Users:</strong></p>
+            <p>Student: student@quiz.com / student123</p>
+            <p>Instructor: instructor@quiz.com / instructor123</p>
+            <p>Admin: admin@quiz.com / admin123</p>
+        </div>
+
+        <!-- Main App Section -->
+        <div id="appSection" class="hidden">
+            <div class="user-info">
+                <span id="userInfo"></span>
+                <button class="btn btn-danger" onclick="logout()" style="float: right;">Logout</button>
+                <div style="clear: both;"></div>
+            </div>
+
+            <!-- Student View -->
+            <div id="studentView" class="hidden">
+                <div class="card">
+                    <h2>Available Quizzes</h2>
+                    <div id="quizList"></div>
+                </div>
+
+                <div id="quizTaking" class="hidden card">
+                    <h2 id="quizTitle"></h2>
+                    <div class="timer" id="timer"></div>
+                    <div id="questions"></div>
+                    <button class="btn btn-success" onclick="submitQuiz()">Submit Quiz</button>
+                </div>
+
+                <div id="results" class="hidden card">
+                    <h2>Quiz Results</h2>
+                    <div id="resultContent"></div>
+                    <button class="btn" onclick="backToQuizzes()">Back to Quizzes</button>
+                </div>
+
+                <div class="card">
+                    <h2>My History</h2>
+                    <div id="history"></div>
+                </div>
+            </div>
+
+            <!-- Instructor View -->
+            <div id="instructorView" class="hidden">
+                <div class="card">
+                    <h2>Create New Quiz</h2>
+                    <input type="text" id="quizTitleInput" placeholder="Quiz Title">
+                    <textarea id="quizDescInput" placeholder="Description" rows="3"></textarea>
+                    <input type="number" id="timeLimitInput" placeholder="Time Limit (minutes)">
+                    <button class="btn btn-success" onclick="createQuiz()">Create Quiz</button>
+                    <div id="createError" class="error"></div>
+                </div>
+
+                <div class="card">
+                    <h2>My Quizzes</h2>
+                    <div id="instructorQuizList"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let token = null;
+        let currentUser = null;
+        let currentAttemptId = null;
+        let currentQuiz = null;
+        let timerInterval = null;
+
+        async function login() {
+            const email = document.getElementById('loginEmail').value;
+            const password = document.getElementById('loginPassword').value;
+
+            try {
+                const response = await fetch('/api/auth/login', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ email, password })
+                });
+
+                if (response.ok) {
+                    const data = await response.json();
+                    token = data.token;
+                    currentUser = data;
+                    
+                    document.getElementById('loginSection').classList.add('hidden');
+                    document.getElementById('appSection').classList.remove('hidden');
+                    document.getElementById('userInfo').textContent = `Welcome, ${data.name} (${data.role})`;
+
+                    if (data.role === 'STUDENT') {
+                        document.getElementById('studentView').classList.remove('hidden');
+                        loadQuizzes();
+                        loadHistory();
+                    } else if (data.role === 'INSTRUCTOR' || data.role === 'ADMIN') {
+                        document.getElementById('instructorView').classList.remove('hidden');
+                        loadInstructorQuizzes();
+                    }
+                } else {
+                    document.getElementById('loginError').textContent = 'Invalid credentials';
+                }
+            } catch (error) {
+                document.getElementById('loginError').textContent = 'Login failed: ' + error.message;
+            }
+        }
+
+        function logout() {
+            token = null;
+            currentUser = null;
+            document.getElementById('loginSection').classList.remove('hidden');
+            document.getElementById('appSection').classList.add('hidden');
+            document.getElementById('studentView').classList.add('hidden');
+            document.getElementById('instructorView').classList.add('hidden');
+        }
+
+        async function loadQuizzes() {
+            try {
+                const response = await fetch('/api/quizzes', {
+                    headers: { 'Authorization': `Bearer ${token}` }
+                });
+                const quizzes = await response.json();
+                
+                const html = quizzes.map(quiz => `
+                    <div class="quiz-item">
+                        <h3>${quiz.title}</h3>
+                        <p>${quiz.description || 'No description'}</p>
+                        <p><strong>Time Limit:</strong> ${quiz.timeLimit || 'No limit'} minutes</p>
+                        <p><strong>Questions:</strong> ${quiz.questions.length}</p>
+                        <button class="btn" onclick="startQuiz(${quiz.id})">Start Quiz</button>
+                    </div>
+                `).join('');
+                
+                document.getElementById('quizList').innerHTML = html || '<p>No quizzes available</p>';
+            } catch (error) {
+                console.error('Failed to load quizzes:', error);
+            }
+        }
+
+        async function startQuiz(quizId) {
+            try {
+                const response = await fetch(`/api/attempts/start/${quizId}`, {
+                    method: 'POST',
+                    headers: { 'Authorization': `Bearer ${token}` }
+                });
+                const attempt = await response.json();
+                currentAttemptId = attempt.id;
+                currentQuiz = attempt.quiz;
+
+                document.getElementById('quizList').parentElement.classList.add('hidden');
+                document.getElementById('quizTaking').classList.remove('hidden');
+                document.getElementById('quizTitle').textContent = currentQuiz.title;
+
+                const questionsHtml = currentQuiz.questions.map((q, idx) => `
+                    <div class="question">
+                        <h4>Question ${idx + 1} (${q.points} points)</h4>
+                        <p>${q.questionText}</p>
+                        ${renderQuestionInput(q, idx)}
+                    </div>
+                `).join('');
+
+                document.getElementById('questions').innerHTML = questionsHtml;
+
+                if (currentQuiz.timeLimit) {
+                    startTimer(currentQuiz.timeLimit * 60);
+                }
+            } catch (error) {
+                alert('Failed to start quiz: ' + error.message);
+            }
+        }
+
+        function renderQuestionInput(question, idx) {
+            if (question.questionType === 'MULTIPLE_CHOICE') {
+                const options = JSON.parse(question.options || '[]');
+                return options.map(opt => `
+                    <label style="display: block; margin: 5px 0;">
+                        <input type="radio" name="q${idx}" value="${opt}"> ${opt}
+                    </label>
+                `).join('');
+            } else if (question.questionType === 'TRUE_FALSE') {
+                return `
+                    <label><input type="radio" name="q${idx}" value="true"> True</label>
+                    <label><input type="radio" name="q${idx}" value="false"> False</label>
+                `;
+            } else {
+                return `<input type="text" id="answer${idx}" placeholder="Your answer">`;
+            }
+        }
+
+        function startTimer(seconds) {
+            let remaining = seconds;
+            const timerEl = document.getElementById('timer');
+            
+            timerInterval = setInterval(() => {
+                const mins = Math.floor(remaining / 60);
+                const secs = remaining % 60;
+                timerEl.textContent = `Time Remaining: ${mins}:${secs.toString().padStart(2, '0')}`;
+                
+                if (remaining <= 0) {
+                    clearInterval(timerInterval);
+                    submitQuiz();
+                }
+                remaining--;
+            }, 1000);
+        }
+
+        async function submitQuiz() {
+            if (timerInterval) clearInterval(timerInterval);
+
+            const answers = currentQuiz.questions.map((q, idx) => {
+                let answerText = '';
+                if (q.questionType === 'SHORT_ANSWER') {
+                    answerText = document.getElementById(`answer${idx}`).value;
+                } else {
+                    const selected = document.querySelector(`input[name="q${idx}"]:checked`);
+                    answerText = selected ? selected.value : '';
+                }
+                return { questionId: q.id, answerText };
+            });
+
+            try {
+                const response = await fetch(`/api/attempts/${currentAttemptId}/submit`, {
+                    method: 'POST',
+                    headers: {
+                        'Authorization': `Bearer ${token}`,
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({ answers })
+                });
+
+                const result = await response.json();
+                showResults(result);
+            } catch (error) {
+                alert('Failed to submit quiz: ' + error.message);
+            }
+        }
+
+        function showResults(result) {
+            document.getElementById('quizTaking').classList.add('hidden');
+            document.getElementById('results').classList.remove('hidden');
+
+            const html = `
+                <h3>Score: ${result.score.toFixed(2)}%</h3>
+                <p>Points: ${result.score * result.totalPoints / 100} / ${result.totalPoints}</p>
+                <hr>
+                ${result.answers.map((ans, idx) => `
+                    <div class="question">
+                        <p><strong>Question ${idx + 1}:</strong> ${ans.question.questionText}</p>
+                        <p>Your Answer: ${ans.answerText || 'No answer'}</p>
+                        <p style="color: ${ans.isCorrect ? 'green' : 'red'}">
+                            ${ans.isCorrect ? '✓ Correct' : '✗ Incorrect'}
+                        </p>
+                        <p>Correct Answer: ${ans.question.correctAnswer}</p>
+                        <p>Points: ${ans.pointsEarned} / ${ans.question.points}</p>
+                    </div>
+                `).join('')}
+            `;
+
+            document.getElementById('resultContent').innerHTML = html;
+            loadHistory();
+        }
+
+        function backToQuizzes() {
+            document.getElementById('results').classList.add('hidden');
+            document.getElementById('quizList').parentElement.classList.remove('hidden');
+            loadQuizzes();
+        }
+
+        async function loadHistory() {
+            try {
+                const response = await fetch('/api/attempts/history', {
+                    headers: { 'Authorization': `Bearer ${token}` }
+                });
+                const attempts = await response.json();
+
+                const html = attempts.map(att => `
+                    <div class="quiz-item">
+                        <h4>${att.quiz.title}</h4>
+                        <p>Score: ${att.score ? att.score.toFixed(2) + '%' : 'In Progress'}</p>
+                        <p>Date: ${new Date(att.startedAt).toLocaleString()}</p>
+                    </div>
+                `).join('');
+
+                document.getElementById('history').innerHTML = html || '<p>No attempts yet</p>';
+            } catch (error) {
+                console.error('Failed to load history:', error);
+            }
+        }
+
+        async function createQuiz() {
+            const title = document.getElementById('quizTitleInput').value;
+            const description = document.getElementById('quizDescInput').value;
+            const timeLimit = document.getElementById('timeLimitInput').value;
+
+            if (!title) {
+                document.getElementById('createError').textContent = 'Title is required';
+                return;
+            }
+
+            try {
+                const response = await fetch('/api/quizzes', {
+                    method: 'POST',
+                    headers: {
+                        'Authorization': `Bearer ${token}`,
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        title,
+                        description,
+                        timeLimit: timeLimit ? parseInt(timeLimit) : null,
+                        questions: []
+                    })
+                });
+
+                if (response.ok) {
+                    document.getElementById('quizTitleInput').value = '';
+                    document.getElementById('quizDescInput').value = '';
+                    document.getElementById('timeLimitInput').value = '';
+                    document.getElementById('createError').textContent = '';
+                    alert('Quiz created successfully!');
+                    loadInstructorQuizzes();
+                } else {
+                    document.getElementById('createError').textContent = 'Failed to create quiz';
+                }
+            } catch (error) {
+                document.getElementById('createError').textContent = 'Error: ' + error.message;
+            }
+        }
+
+        async function loadInstructorQuizzes() {
+            try {
+                const response = await fetch('/api/quizzes', {
+                    headers: { 'Authorization': `Bearer ${token}` }
+                });
+                const quizzes = await response.json();
+
+                const html = quizzes.map(quiz => `
+                    <div class="quiz-item">
+                        <h3>${quiz.title}</h3>
+                        <p>${quiz.description || 'No description'}</p>
+                        <p><strong>Questions:</strong> ${quiz.questions.length}</p>
+                        <button class="btn btn-danger" onclick="deleteQuiz(${quiz.id})">Delete</button>
+                    </div>
+                `).join('');
+
+                document.getElementById('instructorQuizList').innerHTML = html || '<p>No quizzes created yet</p>';
+            } catch (error) {
+                console.error('Failed to load quizzes:', error);
+            }
+        }
+
+        async function deleteQuiz(quizId) {
+            if (!confirm('Are you sure you want to delete this quiz?')) return;
+
+            try {
+                await fetch(`/api/quizzes/${quizId}`, {
+                    method: 'DELETE',
+                    headers: { 'Authorization': `Bearer ${token}` }
+                });
+                loadInstructorQuizzes();
+            } catch (error) {
+                alert('Failed to delete quiz: ' + error.message);
+            }
+        }
+    </script>
+</body>
+</html>
